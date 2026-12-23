@@ -1,47 +1,62 @@
 name: Deploy Infrastructure with Terraform 
 
+# triggers to make the workflow run
 on:
+  # run workflow when code is pushed to the repo (on the main branch)
   push:
     branches:
       - main
+  # manually trigger workflow in GitHub website
   workflow_dispatch:
 
+# What is GitHub Actions allowed to do in the repo? (read contents only)
 permissions:
   contents: read
 
 jobs:
+  # check code and generate the execution plan
   plan:
+    # The name of the job and the OS for the runner
     name: Terraform Plan
     runs-on: ubuntu-24.04
 
+    # This is a list of tasks that will run sequentially
     steps:
+      # Copies our repo code onto the runner
       - name: Checkout
         uses: actions/checkout@v7
 
+      # provide credentials to GitHub using an AWS action (preconfigured program)
       - name: Configure AWS Credentials
         uses: aws-actions/configure-aws-credentials@v6.3.3
+        # give the action additional information; these varioables are defined in the repo
         with:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: us-east-1
 
+      # install Terraform because this is a brand new runner, install using a preconfigured action
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: latest
 
+      # Terraform code for formatting
       - name: Terraform Format Check
         run: terraform fmt -check -recursive
 
+      # runs Terraform init and does not seek user input
       - name: Terraform Init
         run: terraform init -input=false
 
       - name: Terraform Validate
         run: terraform validate
 
+      # executes terraform plan and save as a file called tfplan
       - name: Terraform Plan
         run: terraform plan -input=false -no-color -out=tfplan
 
+      # save artifacts to GitHub as the next runner/job can use them
       - name: Upload Plan
         uses: actions/upload-artifact@v7
         with:
@@ -51,9 +66,13 @@ jobs:
             .terraform.lock.hcl
           retention-days: 1
 
+  # ************* Ideally Actions makes a pull request for manual approval ***********
+
+  # apply the plan - deploy the infrastructure with Terraform
   apply:
     name: Terraform Apply
     runs-on: ubuntu-24.04
+    # don't run this job in parallel, wait for the plan job to finish first
     needs: plan
 
     steps:
@@ -72,6 +91,7 @@ jobs:
         with:
           terraform_version: latest
 
+      # downloads the artifacts generated from the previous job
       - name: Download Plan
         uses: actions/download-artifact@v7
         with:
